@@ -85,6 +85,10 @@ func RunMigrations(ctx context.Context, db *gorm.DB) error {
 		return fmt.Errorf("failed to encrypt connector credentials: %w", err)
 	}
 
+	if err := migrateFutureAGICredentials(ctx, db); err != nil {
+		return fmt.Errorf("failed to encrypt Future AGI credentials: %w", err)
+	}
+
 	// Backfill the tenant model tables from the legacy tenant_llm table.
 	if err := migrateModelData(ctx, db); err != nil {
 		return fmt.Errorf("failed to migrate tenant model data: %w", err)

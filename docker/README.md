@@ -154,7 +154,9 @@ The Go services use NATS JetStream for ingestion, synchronization, memory, and k
 - `RAGFLOW_IMAGE`
   The Go Docker image used by `docker-compose.yml`. Use an official Go image tag documented in its release notes, or use the locally built `ragflow:go-local` tag. The RAGFlow Docker image does not include embedding models.
 - `RAGFLOW_CONNECTOR_KEY`
-  The key that encrypts the credentials of data source connectors in the database. Use 32 random bytes in standard base64, for example the output of `openssl rand -base64 32`. Not set by default, and then credentials are stored as plaintext. When the key is set, the database migration encrypts the credentials that are already stored. If the key is lost, stored credentials cannot be read: enter them again through the connector update API, or delete and re-create the connector.
+  The key that encrypts the credentials of data source connectors (and Future AGI tracing credentials when `RAGFLOW_FUTUREAGI_KEY` is unset) in the database. Use 32 random bytes in standard base64, for example the output of `openssl rand -base64 32`. Connectors store plaintext when unset, whereas Future AGI tracing refuses to save credentials without an encryption key. When the key is set, database migrations encrypt existing plaintext credentials. If the key is lost, stored credentials cannot be read: enter them again or delete and re-create the configuration.
+- `RAGFLOW_FUTUREAGI_KEY`
+  Optional dedicated 32-byte base64 key (`openssl rand -base64 32`) that encrypts Future AGI tracing credentials at rest (`enc:v1:` AES-256-GCM). Falls back to `RAGFLOW_CONNECTOR_KEY`, or HKDF-SHA256 from `RAGFLOW_SECRET_KEY`. Prerequisite for encrypting saved keys: if none of these three variables is set, server startup skips migration with a warning (leaving legacy plaintext keys readable) and new saves fail closed. When changing precedence or rotating keys, keep the prior key in `RAGFLOW_FUTUREAGI_KEY_PREVIOUS`, `RAGFLOW_CONNECTOR_KEY_PREVIOUS`, or `RAGFLOW_SECRET_KEY_PREVIOUS` across one startup migration so rows re-seal to the primary key before retiring the old key.
 
 ### Local embedding service
 
