@@ -1,0 +1,85 @@
+name: Publish Future AGI Fork Image
+
+on:
+  push:
+    branches:
+      - contrib/futureagi-tracing
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional extra image tag
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_and_push:
+    if: github.repository == 'future-agi/ragflow' && github.ref == 'refs/heads/contrib/futureagi-tracing'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Fetch base tag for VERSION stamping
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth 200 https://github.com/infiniflow/ragflow.git tag v1.0.0 || true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF:-}" != "refs/heads/contrib/futureagi-tracing" ]; then
+            echo "Refusing to publish from non-target ref: ${GITHUB_REF:-unset}" >&2
+            exit 1
+          fi
+          repo_lc=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          short_sha=$(echo "${GITHUB_SHA}" | cut -c1-8)
+          tags="ghcr.io/${repo_lc}:futureagi-tracing,ghcr.io/${repo_lc}:sha-${short_sha}"
+          if [ -n "${INPUT_TAG}" ]; then
+            if [[ ! "${INPUT_TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "Invalid tag input: must match ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$" >&2
+              exit 1
+            fi
+            tags="${tags},ghcr.io/${repo_lc}:${INPUT_TAG}"
+          fi
+          echo "tags=${tags}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build and push linux/amd64 image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          build-args: |
+            GOPROXY=https://proxy.golang.org,direct
+            NEED_MIRROR=0
+          tags: ${{ steps.meta.outputs.tags }}
