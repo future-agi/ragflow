@@ -475,8 +475,13 @@ func TestFutureAGIIDsAreRandom(t *testing.T) {
 
 // --- turn lifecycle through the pipeline wrapper -------------------------
 
+const testFutureAGIConnectorKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
 func useFutureAGITestDB(t *testing.T) {
 	t.Helper()
+	t.Setenv(common.EnvRAGFlowFutureAGIKey, "")
+	t.Setenv(common.EnvRAGFlowConnectorKey, testFutureAGIConnectorKey)
+	t.Setenv(common.EnvRAGFlowSecretKey, "")
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
@@ -695,9 +700,22 @@ func TestFutureAGIServiceSetGetDelete(t *testing.T) {
 	if info.Endpoint != FutureAGIDefaultEndpoint || info.APIKey != "****1234" || info.SecretKey != "****5678" {
 		t.Fatalf("info %+v", info)
 	}
+	var stored struct {
+		APIKey    string `gorm:"column:api_key"`
+		SecretKey string `gorm:"column:secret_key"`
+	}
+	if err := dao.DB.Raw("SELECT api_key, secret_key FROM tenant_futureagi WHERE tenant_id = ?", "tenant-1").Scan(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(stored.APIKey, common.FutureAGICredentialsPrefix) || stored.APIKey == "api-1234" || strings.Contains(stored.APIKey, "api-1234") {
+		t.Fatalf("raw stored api_key %q leaked plaintext", stored.APIKey)
+	}
+	if !strings.HasPrefix(stored.SecretKey, common.FutureAGICredentialsPrefix) || stored.SecretKey == "sec-5678" || strings.Contains(stored.SecretKey, "sec-5678") {
+		t.Fatalf("raw stored secret_key %q leaked plaintext", stored.SecretKey)
+	}
 	row, _ := dao.NewFutureAGI().GetByTenantID(ctx, dao.DB, "tenant-1")
-	if row == nil || row.SecretKey != "sec-5678" || row.Redact {
-		t.Fatalf("stored row %+v", row)
+	if row == nil || row.APIKey != "api-1234" || row.SecretKey != "sec-5678" || row.Redact {
+		t.Fatalf("decrypted row %+v", row)
 	}
 
 	if _, _, err := svc.SetAPIKey(ctx, FutureAGISettings{APIKey: "api-1234", SecretKey: "sec-5678", ProjectName: "proj-2", Endpoint: "http://collector:4318/", Redact: true}); err != nil {

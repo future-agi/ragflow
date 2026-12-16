@@ -40,21 +40,57 @@ var (
 	errConnectorDecrypt   = errors.New("cannot decrypt connector credentials: wrong " + EnvRAGFlowConnectorKey + " or corrupted value")
 )
 
-// ConnectorKey returns the AES-256 key in RAGFLOW_CONNECTOR_KEY, or nil when the variable is unset or empty.
-func ConnectorKey() ([]byte, error) {
-	encoded := GetEnv(EnvRAGFlowConnectorKey)
+func decodeAES256Base64EnvKey(envName string) ([]byte, error) {
+	encoded := GetEnv(envName)
 	if encoded == "" {
 		return nil, nil
 	}
 	// Go's decoder skips \r and \n; reject them so only the documented one-line base64 form is accepted.
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || strings.ContainsAny(encoded, "\r\n") {
-		return nil, fmt.Errorf("%s is not valid base64", EnvRAGFlowConnectorKey)
+		return nil, fmt.Errorf("%s is not valid base64", envName)
 	}
 	if len(key) != connectorCredentialsKeyBytes {
-		return nil, fmt.Errorf("%s must decode to %d bytes, got %d", EnvRAGFlowConnectorKey, connectorCredentialsKeyBytes, len(key))
+		return nil, fmt.Errorf("%s must decode to %d bytes, got %d", envName, connectorCredentialsKeyBytes, len(key))
 	}
 	return key, nil
+}
+
+// ConnectorKey returns the AES-256 key in RAGFLOW_CONNECTOR_KEY, or nil when the variable is unset or empty.
+func ConnectorKey() ([]byte, error) {
+	return decodeAES256Base64EnvKey(EnvRAGFlowConnectorKey)
+}
+
+func sealAESGCMValue(key, plaintext []byte, prefix string) (string, error) {
+	gcm, err := aesGCMCipher(key)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", fmt.Errorf("cannot generate encryption nonce: %w", err)
+	}
+	sealed := gcm.Seal(nonce, nonce, plaintext, nil)
+	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
+}
+
+func openAESGCMValue(key []byte, value, prefix string, decryptErr error) ([]byte, error) {
+	sealed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, prefix))
+	if err != nil {
+		return nil, decryptErr
+	}
+	gcm, err := aesGCMCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(sealed) < gcm.NonceSize()+gcm.Overhead() {
+		return nil, decryptErr
+	}
+	plaintext, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	if err != nil {
+		return nil, decryptErr
+	}
+	return plaintext, nil
 }
 
 // EncryptConnectorCredentials returns a copy of config with config["credentials"] encrypted.
@@ -79,16 +115,11 @@ func EncryptConnectorCredentials(config map[string]interface{}) (map[string]inte
 	if err != nil {
 		return nil, fmt.Errorf("cannot encode connector credentials: %w", err)
 	}
-	gcm, err := connectorCredentialsCipher(key)
+	sealed, err := sealAESGCMValue(key, plaintext, connectorCredentialsPrefix)
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("cannot generate connector credentials nonce: %w", err)
-	}
-	sealed := gcm.Seal(nonce, nonce, plaintext, nil)
-	return withConnectorCredentials(config, connectorCredentialsPrefix+base64.StdEncoding.EncodeToString(sealed)), nil
+	return withConnectorCredentials(config, sealed), nil
 }
 
 // DecryptConnectorCredentials returns a copy of config with encrypted credentials decoded.
@@ -106,20 +137,9 @@ func DecryptConnectorCredentials(config map[string]interface{}) (map[string]inte
 		return nil, errConnectorKeyNotSet
 	}
 
-	sealed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, connectorCredentialsPrefix))
-	if err != nil {
-		return nil, errConnectorDecrypt
-	}
-	gcm, err := connectorCredentialsCipher(key)
+	plaintext, err := openAESGCMValue(key, value, connectorCredentialsPrefix, errConnectorDecrypt)
 	if err != nil {
 		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize()+gcm.Overhead() {
-		return nil, errConnectorDecrypt
-	}
-	plaintext, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
-	if err != nil {
-		return nil, errConnectorDecrypt
 	}
 	var credentials interface{}
 	if err := json.Unmarshal(plaintext, &credentials); err != nil {
@@ -135,7 +155,7 @@ func HasEncryptedConnectorCredentials(config map[string]interface{}) bool {
 	return ok && strings.HasPrefix(value, "enc:")
 }
 
-func connectorCredentialsCipher(key []byte) (cipher.AEAD, error) {
+func aesGCMCipher(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err

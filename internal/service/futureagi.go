@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -285,18 +286,25 @@ func futureAGIClientForTenant(ctx context.Context, tenantID string) *FutureAGICl
 	if tenantID == "" || dao.DB == nil {
 		return nil
 	}
-	var rows []entity.TenantFutureAGI
-	if err := dao.DB.WithContext(ctx).Where("tenant_id = ?", tenantID).Limit(1).Find(&rows).Error; err != nil || len(rows) == 0 {
+	row, err := dao.NewFutureAGI().GetByTenantID(ctx, dao.DB, tenantID)
+	if err != nil {
+		if errors.Is(err, common.ErrFutureAGIKeyNotSet) || errors.Is(err, common.ErrFutureAGIDecrypt) {
+			common.Warn("Future AGI: cannot decrypt tenant credentials; export disabled",
+				zap.String("tenant_id", tenantID),
+				zap.Error(err))
+		}
 		return nil
 	}
-	row := rows[0]
+	if row == nil {
+		return nil
+	}
 	if strings.TrimSpace(row.APIKey) == "" || strings.TrimSpace(row.SecretKey) == "" || strings.TrimSpace(row.ProjectName) == "" {
 		return nil
 	}
 	if strings.TrimSpace(row.Endpoint) == "" {
 		row.Endpoint = FutureAGIDefaultEndpoint
 	}
-	key := futureAGIRowKey(&row)
+	key := futureAGIRowKey(row)
 
 	futureAGIClients.Lock()
 	defer futureAGIClients.Unlock()

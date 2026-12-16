@@ -30,3 +30,11 @@ func TestGetEnvironmentsRejectsInvalidConnectorKey(t *testing.T) {
 		t.Fatalf("GetEnvironments error = %v, want an error naming %s without its value", err, common.EnvRAGFlowConnectorKey)
 	}
 }
+
+func TestGetEnvironmentsRejectsInvalidFutureAGIKey(t *testing.T) {
+	t.Setenv(common.EnvRAGFlowFutureAGIKey, "c2hvcnQ=")
+	err := (&Config{}).GetEnvironments()
+	if err == nil || !strings.Contains(err.Error(), common.EnvRAGFlowFutureAGIKey) || strings.Contains(err.Error(), "c2hvcnQ=") {
+		t.Fatalf("GetEnvironments error = %v, want an error naming %s without its value", err, common.EnvRAGFlowFutureAGIKey)
+	}
+}

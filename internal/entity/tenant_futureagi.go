@@ -16,9 +16,15 @@
 
 package entity
 
+import (
+	"ragflow/internal/common"
+
+	"gorm.io/gorm"
+)
+
 // TenantFutureAGI holds the Future AGI credentials for one tenant.
-// Keys are stored as plain strings, the same way TenantLangfuse stores
-// its secret. This table does not add encryption RAGFlow does not apply.
+// APIKey and SecretKey are stored encrypted at rest ("enc:v1:") using
+// AES-256-GCM before being written to the database.
 type TenantFutureAGI struct {
 	TenantID    string `gorm:"column:tenant_id;primaryKey;size:32" json:"tenant_id"`
 	APIKey      string `gorm:"column:api_key;size:2048;not null" json:"api_key"`
@@ -31,4 +37,24 @@ type TenantFutureAGI struct {
 
 func (TenantFutureAGI) TableName() string {
 	return "tenant_futureagi"
+}
+
+func encryptFutureAGIFieldIfPlain(field *string) error {
+	if *field == "" || common.HasEncryptedFutureAGISecret(*field) {
+		return nil
+	}
+	enc, err := common.EncryptFutureAGISecret(*field)
+	if err != nil {
+		return err
+	}
+	*field = enc
+	return nil
+}
+
+// BeforeCreate ensures direct GORM inserts cannot persist plaintext credentials.
+func (t *TenantFutureAGI) BeforeCreate(_ *gorm.DB) error {
+	if err := encryptFutureAGIFieldIfPlain(&t.APIKey); err != nil {
+		return err
+	}
+	return encryptFutureAGIFieldIfPlain(&t.SecretKey)
 }

@@ -88,6 +88,9 @@ func setupLiveRAGFlow(t *testing.T) {
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	if os.Getenv(common.EnvRAGFlowFutureAGIKey) == "" && os.Getenv(common.EnvRAGFlowConnectorKey) == "" && os.Getenv(common.EnvRAGFlowSecretKey) == "" {
+		t.Setenv(common.EnvRAGFlowConnectorKey, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+	}
 	orig := dao.DB
 	dao.DB = db
 	t.Cleanup(func() { dao.DB = orig })

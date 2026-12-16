@@ -265,6 +265,7 @@ const (
 	EnvFirecrawlRelayTimeout             = "FIRECRAWL_RELAY_TIMEOUT"
 	EnvRAGFlowSecretKey                  = "RAGFLOW_SECRET_KEY"
 	EnvRAGFlowConnectorKey               = "RAGFLOW_CONNECTOR_KEY"
+	EnvRAGFlowFutureAGIKey               = "RAGFLOW_FUTUREAGI_KEY"
 	EnvEnableRegister                    = "ENABLE_REGISTER"
 	EnvDisablePasswordLogin              = "DISABLE_PASSWORD_LOGIN"
 	EnvMinioHost                         = "MINIO_HOST"

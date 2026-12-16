@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 
+	"ragflow/internal/common"
 	"ragflow/internal/entity"
 )
 
@@ -35,7 +36,8 @@ func NewFutureAGI() *FutureAGIDAO {
 	return &FutureAGIDAO{}
 }
 
-// GetByTenantID returns the tenant's row, or (nil, nil) when there is none.
+// GetByTenantID returns the tenant's row with decrypted keys, or (nil, nil)
+// when there is none.
 func (dao *FutureAGIDAO) GetByTenantID(ctx context.Context, db *gorm.DB, tenantID string) (*entity.TenantFutureAGI, error) {
 	var row entity.TenantFutureAGI
 	err := db.WithContext(ctx).Where("tenant_id = ?", tenantID).First(&row).Error
@@ -45,21 +47,49 @@ func (dao *FutureAGIDAO) GetByTenantID(ctx context.Context, db *gorm.DB, tenantI
 		}
 		return nil, err
 	}
+	apiKey, err := common.DecryptFutureAGISecret(row.APIKey)
+	if err != nil {
+		return nil, err
+	}
+	secretKey, err := common.DecryptFutureAGISecret(row.SecretKey)
+	if err != nil {
+		return nil, err
+	}
+	row.APIKey = apiKey
+	row.SecretKey = secretKey
 	return &row, nil
 }
 
-// SaveByTenantID inserts the row or replaces the stored settings.
+// SaveByTenantID encrypts APIKey and SecretKey at rest, then inserts or updates
+// the tenant's row without mutating the caller's struct.
 func (dao *FutureAGIDAO) SaveByTenantID(ctx context.Context, db *gorm.DB, row *entity.TenantFutureAGI) error {
-	return db.WithContext(ctx).Session(&gorm.Session{Logger: db.Logger.LogMode(logger.Silent)}).Clauses(clause.OnConflict{
+	if row == nil {
+		return errors.New("tenant Future AGI row is nil")
+	}
+	encAPIKey, err := common.EncryptFutureAGISecret(row.APIKey)
+	if err != nil {
+		return err
+	}
+	encSecretKey, err := common.EncryptFutureAGISecret(row.SecretKey)
+	if err != nil {
+		return err
+	}
+	stored := *row
+	stored.APIKey = encAPIKey
+	stored.SecretKey = encSecretKey
+	return db.WithContext(ctx).Session(&gorm.Session{
+		Logger:    db.Logger.LogMode(logger.Silent),
+		SkipHooks: true,
+	}).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "tenant_id"}},
 		DoUpdates: clause.Assignments(map[string]any{
-			"api_key":      row.APIKey,
-			"secret_key":   row.SecretKey,
-			"endpoint":     row.Endpoint,
-			"project_name": row.ProjectName,
-			"redact":       row.Redact,
+			"api_key":      stored.APIKey,
+			"secret_key":   stored.SecretKey,
+			"endpoint":     stored.Endpoint,
+			"project_name": stored.ProjectName,
+			"redact":       stored.Redact,
 		}),
-	}).Create(row).Error
+	}).Create(&stored).Error
 }
 
 // DeleteByTenantID removes the tenant's row. It returns gorm.ErrRecordNotFound

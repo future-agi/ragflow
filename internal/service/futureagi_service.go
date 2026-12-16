@@ -119,9 +119,18 @@ func (s *FutureAGIService) SetAPIKey(ctx context.Context, req FutureAGISettings)
 	if req.Endpoint == "" {
 		req.Endpoint = FutureAGIDefaultEndpoint
 	}
-	existing, err := s.futureAGIDAO.GetByTenantID(ctx, dao.DB, tenantID)
-	if err != nil {
-		return nil, common.CodeServerError, errors.New("cannot read Future AGI settings")
+	existing, existingErr := s.futureAGIDAO.GetByTenantID(ctx, dao.DB, tenantID)
+	replacingBothKeys := req.APIKey != "" && req.SecretKey != ""
+	if existingErr != nil {
+		decryptErr := errors.Is(existingErr, common.ErrFutureAGIKeyNotSet) || errors.Is(existingErr, common.ErrFutureAGIDecrypt)
+		if !decryptErr {
+			return nil, common.CodeServerError, errors.New("cannot read Future AGI settings")
+		}
+		if !replacingBothKeys {
+			return nil, common.CodeServerError, existingErr
+		}
+		// Allow replacing lost or rotated keys when both new keys are submitted.
+		existing = nil
 	}
 	if existing != nil {
 		// Never send retained credentials to a new destination. Changing the
@@ -144,6 +153,9 @@ func (s *FutureAGIService) SetAPIKey(ctx context.Context, req FutureAGISettings)
 	}
 	if len(req.ProjectName) > 128 || len(req.Endpoint) > 256 || len(req.APIKey) > 256 || len(req.SecretKey) > 256 {
 		return nil, common.CodeDataError, errors.New("a Future AGI setting exceeds its maximum length")
+	}
+	if _, err := common.RequireFutureAGIKey(); err != nil {
+		return nil, common.CodeServerError, err
 	}
 
 	if err := s.verifier.Verify(ctx, req.Endpoint, req.APIKey, req.SecretKey); err != nil {
