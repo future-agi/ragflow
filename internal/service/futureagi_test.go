@@ -479,9 +479,13 @@ const testFutureAGIConnectorKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 func useFutureAGITestDB(t *testing.T) {
 	t.Helper()
-	t.Setenv(common.EnvRAGFlowFutureAGIKey, "")
+	for _, k := range []string{
+		common.EnvRAGFlowFutureAGIKey, common.EnvRAGFlowSecretKey,
+		common.EnvRAGFlowFutureAGIKeyPrevious, common.EnvRAGFlowConnectorKeyPrevious, common.EnvRAGFlowSecretKeyPrevious,
+	} {
+		t.Setenv(k, "")
+	}
 	t.Setenv(common.EnvRAGFlowConnectorKey, testFutureAGIConnectorKey)
-	t.Setenv(common.EnvRAGFlowSecretKey, "")
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)

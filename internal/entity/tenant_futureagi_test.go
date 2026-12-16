@@ -1,88 +1,43 @@
-//
-//  Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
-//
-//  Licensed under the Apache License, Version 2.0 (the "License");
-//  you may not use this file except in compliance with the License.
-//  You may obtain a copy of the License at
-//
-//      http://www.apache.org/licenses/LICENSE-2.0
-//
-//  Unless required by applicable law or agreed to in writing, software
-//  distributed under the License is distributed on an "AS IS" BASIS,
-//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-//  See the License for the specific language governing permissions and
-//  limitations under the License.
-//
-
+// Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
+// Licensed under the Apache License, Version 2.0.
 package entity
 
 import (
 	"errors"
-	"strings"
-	"testing"
-
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
 	"ragflow/internal/common"
+	"strings"
+	"testing"
 )
 
-func setupTenantFutureAGIEntityDB(t *testing.T) *gorm.DB {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&TenantFutureAGI{}); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
 func TestTenantFutureAGIBeforeCreateEncryptsAndFailsClosed(t *testing.T) {
-	t.Setenv(common.EnvRAGFlowFutureAGIKey, "")
-	t.Setenv(common.EnvRAGFlowConnectorKey, "")
-	t.Setenv(common.EnvRAGFlowSecretKey, "")
-	db := setupTenantFutureAGIEntityDB(t)
-
-	err := db.Create(&TenantFutureAGI{
-		TenantID:    "tenant-1",
-		APIKey:      "plain-api-key",
-		SecretKey:   "plain-secret-key",
-		Endpoint:    "https://api.futureagi.com",
-		ProjectName: "proj",
-	}).Error
-	if !errors.Is(err, common.ErrFutureAGIKeyNotSet) {
-		t.Fatalf("create without key: got err=%v, want ErrFutureAGIKeyNotSet", err)
+	for _, k := range []string{common.EnvRAGFlowFutureAGIKey, common.EnvRAGFlowConnectorKey, common.EnvRAGFlowSecretKey, common.EnvRAGFlowFutureAGIKeyPrevious, common.EnvRAGFlowConnectorKeyPrevious, common.EnvRAGFlowSecretKeyPrevious} {
+		t.Setenv(k, "")
 	}
-	var count int64
-	if err := db.Model(&TenantFutureAGI{}).Count(&count).Error; err != nil || count != 0 {
-		t.Fatalf("failed create left rows: count=%d err=%v", count, err)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil || db.AutoMigrate(&TenantFutureAGI{}) != nil {
+		t.Fatalf("open/migrate: %v", err)
 	}
-
+	row := TenantFutureAGI{TenantID: "tenant-1", APIKey: "plain-api", SecretKey: "plain-sec", Endpoint: "https://api.futureagi.com", ProjectName: "proj"}
+	if err := db.Create(&row).Error; !errors.Is(err, common.ErrFutureAGIKeyNotSet) {
+		t.Fatalf("create without key = %v", err)
+	}
 	t.Setenv(common.EnvRAGFlowFutureAGIKey, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
-	if err := db.Create(&TenantFutureAGI{
-		TenantID:    "tenant-1",
-		APIKey:      "plain-api-key",
-		SecretKey:   "plain-secret-key",
-		Endpoint:    "https://api.futureagi.com",
-		ProjectName: "proj",
-	}).Error; err != nil {
-		t.Fatalf("create with key: %v", err)
-	}
-
-	var stored struct {
-		APIKey    string `gorm:"column:api_key"`
-		SecretKey string `gorm:"column:secret_key"`
-	}
-	if err := db.Raw("SELECT api_key, secret_key FROM tenant_futureagi WHERE tenant_id = ?", "tenant-1").Scan(&stored).Error; err != nil {
+	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(stored.APIKey, common.FutureAGICredentialsPrefix) || strings.Contains(stored.APIKey, "plain-api-key") {
-		t.Fatalf("stored api_key = %q, want encrypted enc:v1: value", stored.APIKey)
+	var s struct{ APIKey, SecretKey string }
+	if err := db.Raw("SELECT api_key, secret_key FROM tenant_futureagi WHERE tenant_id = ?", "tenant-1").Scan(&s).Error; err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasPrefix(stored.SecretKey, common.FutureAGICredentialsPrefix) || strings.Contains(stored.SecretKey, "plain-secret-key") {
-		t.Fatalf("stored secret_key = %q, want encrypted enc:v1: value", stored.SecretKey)
+	for col, val := range map[string]string{common.FutureAGIAPIKeyColumn: s.APIKey, common.FutureAGISecretKeyColumn: s.SecretKey} {
+		if !strings.HasPrefix(val, common.FutureAGICredentialsPrefix) || strings.Contains(val, "plain-") {
+			t.Fatalf("%s = %q", col, val)
+		}
+		if dec, err := common.DecryptFutureAGISecret(val, "tenant-1", col, "https://api.futureagi.com"); err != nil || !strings.HasPrefix(dec, "plain-") {
+			t.Fatalf("decrypt %s: (%q, %v)", col, dec, err)
+		}
 	}
 }

@@ -39,11 +39,11 @@ func (TenantFutureAGI) TableName() string {
 	return "tenant_futureagi"
 }
 
-func encryptFutureAGIFieldIfPlain(field *string) error {
+func encryptFutureAGIFieldIfPlain(field *string, tenantID, column, endpoint string) error {
 	if *field == "" || common.HasEncryptedFutureAGISecret(*field) {
 		return nil
 	}
-	enc, err := common.EncryptFutureAGISecret(*field)
+	enc, err := common.EncryptFutureAGISecret(*field, tenantID, column, endpoint)
 	if err != nil {
 		return err
 	}
@@ -53,8 +53,8 @@ func encryptFutureAGIFieldIfPlain(field *string) error {
 
 // BeforeCreate ensures direct GORM inserts cannot persist plaintext credentials.
 func (t *TenantFutureAGI) BeforeCreate(_ *gorm.DB) error {
-	if err := encryptFutureAGIFieldIfPlain(&t.APIKey); err != nil {
+	if err := encryptFutureAGIFieldIfPlain(&t.APIKey, t.TenantID, common.FutureAGIAPIKeyColumn, t.Endpoint); err != nil {
 		return err
 	}
-	return encryptFutureAGIFieldIfPlain(&t.SecretKey)
+	return encryptFutureAGIFieldIfPlain(&t.SecretKey, t.TenantID, common.FutureAGISecretKeyColumn, t.Endpoint)
 }

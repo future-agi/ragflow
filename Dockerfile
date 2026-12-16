@@ -159,29 +159,11 @@ USER root
 WORKDIR /ragflow
 
 
-ARG NEED_MIRROR=0
-ARG NPM_REGISTRY=
-
 # Install frontend dependencies — depends only on package manifests so
 # web source / docs changes don't invalidate this layer.
 COPY web/package.json web/package-lock.json web/.npmrc ./web/
-# Default global builds to npmjs.org without requiring host-side sed edits;
-# set NEED_MIRROR=1 (or pass NPM_REGISTRY) when an npm mirror is desired.
 RUN --mount=type=cache,id=ragflow_npm,target=/root/.npm,sharing=locked \
-    set -eu; \
-    registry="${NPM_REGISTRY}"; \
-    if [ -z "$registry" ]; then \
-        if [ "$NEED_MIRROR" = "1" ]; then \
-            registry="https://registry.npmmirror.com"; \
-        else \
-            registry="https://registry.npmjs.org"; \
-        fi; \
-    fi; \
-    registry="${registry%/}"; \
-    if [ "$registry" != "https://registry.npmmirror.com" ]; then \
-        sed -i "s#https://registry\\.npmmirror\\.com#${registry}#g" web/.npmrc web/package-lock.json; \
-    fi; \
-    cd web && NODE_OPTIONS="--max-old-space-size=8192" npm install --registry="${registry}"
+    cd web && NODE_OPTIONS="--max-old-space-size=8192" npm install
 
 # Copy full web source and docs for the frontend build.
 COPY web web

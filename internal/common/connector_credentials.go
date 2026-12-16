@@ -61,7 +61,7 @@ func ConnectorKey() ([]byte, error) {
 	return decodeAES256Base64EnvKey(EnvRAGFlowConnectorKey)
 }
 
-func sealAESGCMValue(key, plaintext []byte, prefix string) (string, error) {
+func sealAESGCMValue(key, plaintext, aad []byte, prefix string) (string, error) {
 	gcm, err := aesGCMCipher(key)
 	if err != nil {
 		return "", err
@@ -70,11 +70,11 @@ func sealAESGCMValue(key, plaintext []byte, prefix string) (string, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return "", fmt.Errorf("cannot generate encryption nonce: %w", err)
 	}
-	sealed := gcm.Seal(nonce, nonce, plaintext, nil)
+	sealed := gcm.Seal(nonce, nonce, plaintext, aad)
 	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-func openAESGCMValue(key []byte, value, prefix string, decryptErr error) ([]byte, error) {
+func openAESGCMValue(key []byte, value string, aad []byte, prefix string, decryptErr error) ([]byte, error) {
 	sealed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, prefix))
 	if err != nil {
 		return nil, decryptErr
@@ -86,7 +86,7 @@ func openAESGCMValue(key []byte, value, prefix string, decryptErr error) ([]byte
 	if len(sealed) < gcm.NonceSize()+gcm.Overhead() {
 		return nil, decryptErr
 	}
-	plaintext, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	plaintext, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], aad)
 	if err != nil {
 		return nil, decryptErr
 	}
@@ -115,7 +115,7 @@ func EncryptConnectorCredentials(config map[string]interface{}) (map[string]inte
 	if err != nil {
 		return nil, fmt.Errorf("cannot encode connector credentials: %w", err)
 	}
-	sealed, err := sealAESGCMValue(key, plaintext, connectorCredentialsPrefix)
+	sealed, err := sealAESGCMValue(key, plaintext, nil, connectorCredentialsPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func DecryptConnectorCredentials(config map[string]interface{}) (map[string]inte
 		return nil, errConnectorKeyNotSet
 	}
 
-	plaintext, err := openAESGCMValue(key, value, connectorCredentialsPrefix, errConnectorDecrypt)
+	plaintext, err := openAESGCMValue(key, value, nil, connectorCredentialsPrefix, errConnectorDecrypt)
 	if err != nil {
 		return nil, err
 	}

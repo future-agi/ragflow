@@ -151,7 +151,14 @@ func TestFutureAGILive(t *testing.T) {
 	if os.Getenv("FUTUREAGI_LIVE_OUTAGE") == "1" {
 		// Simulate a collector outage after a good save: point the stored
 		// row at a closed port. Chats must answer as usual.
-		dao.DB.Model(&entity.TenantFutureAGI{}).Where("tenant_id = ?", tenantID).Update("endpoint", "http://127.0.0.1:9")
+		if row, err := fi.futureAGIDAO.GetByTenantID(ctx, dao.DB, tenantID); err != nil || row == nil {
+			t.Fatalf("reload Future AGI row for outage simulation: row=%+v err=%v", row, err)
+		} else {
+			row.Endpoint = "http://127.0.0.1:9"
+			if err := fi.futureAGIDAO.SaveByTenantID(ctx, dao.DB, row); err != nil {
+				t.Fatalf("save outage endpoint: %v", err)
+			}
+		}
 		t.Log("collector outage simulated: export endpoint now refuses connections")
 	}
 

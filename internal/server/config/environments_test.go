@@ -38,3 +38,17 @@ func TestGetEnvironmentsRejectsInvalidFutureAGIKey(t *testing.T) {
 		t.Fatalf("GetEnvironments error = %v, want an error naming %s without its value", err, common.EnvRAGFlowFutureAGIKey)
 	}
 }
+
+func TestGetEnvironmentsAllowsUnsetAndRejectsInvalidFutureAGIRotationKeys(t *testing.T) {
+	for _, k := range []string{common.EnvRAGFlowConnectorKey, common.EnvRAGFlowFutureAGIKey, common.EnvRAGFlowFutureAGIKeyPrevious, common.EnvRAGFlowConnectorKeyPrevious, common.EnvRAGFlowSecretKey, common.EnvRAGFlowSecretKeyPrevious} {
+		t.Setenv(k, "")
+	}
+	if err := (&Config{}).GetEnvironments(); err != nil {
+		t.Fatalf("GetEnvironments with unset encryption keys = %v, want nil", err)
+	}
+	t.Setenv(common.EnvRAGFlowFutureAGIKeyPrevious, "c2hvcnQ=")
+	err := (&Config{}).GetEnvironments()
+	if err == nil || !strings.Contains(err.Error(), common.EnvRAGFlowFutureAGIKeyPrevious) || strings.Contains(err.Error(), "c2hvcnQ=") {
+		t.Fatalf("GetEnvironments error = %v, want error naming %s without value", err, common.EnvRAGFlowFutureAGIKeyPrevious)
+	}
+}

@@ -47,11 +47,11 @@ func (dao *FutureAGIDAO) GetByTenantID(ctx context.Context, db *gorm.DB, tenantI
 		}
 		return nil, err
 	}
-	apiKey, err := common.DecryptFutureAGISecret(row.APIKey)
+	apiKey, err := common.DecryptFutureAGISecret(row.APIKey, row.TenantID, common.FutureAGIAPIKeyColumn, row.Endpoint)
 	if err != nil {
 		return nil, err
 	}
-	secretKey, err := common.DecryptFutureAGISecret(row.SecretKey)
+	secretKey, err := common.DecryptFutureAGISecret(row.SecretKey, row.TenantID, common.FutureAGISecretKeyColumn, row.Endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -66,11 +66,11 @@ func (dao *FutureAGIDAO) SaveByTenantID(ctx context.Context, db *gorm.DB, row *e
 	if row == nil {
 		return errors.New("tenant Future AGI row is nil")
 	}
-	encAPIKey, err := common.EncryptFutureAGISecret(row.APIKey)
+	encAPIKey, err := common.EncryptFutureAGISecret(row.APIKey, row.TenantID, common.FutureAGIAPIKeyColumn, row.Endpoint)
 	if err != nil {
 		return err
 	}
-	encSecretKey, err := common.EncryptFutureAGISecret(row.SecretKey)
+	encSecretKey, err := common.EncryptFutureAGISecret(row.SecretKey, row.TenantID, common.FutureAGISecretKeyColumn, row.Endpoint)
 	if err != nil {
 		return err
 	}
