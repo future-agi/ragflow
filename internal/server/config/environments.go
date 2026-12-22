@@ -137,6 +137,11 @@ func (c *Config) GetEnvironments() error {
 		return err
 	}
 
+	// Fail at startup when an explicit Future AGI encryption key is malformed.
+	if err := common.ValidateFutureAGIKey(); err != nil {
+		return err
+	}
+
 	if envVal := common.GetEnv(common.EnvEnableRegister); envVal != "" {
 		if c.environments.EnableRegister == nil {
 			c.environments.EnableRegister = new(bool)
